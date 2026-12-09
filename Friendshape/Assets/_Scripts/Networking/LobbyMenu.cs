@@ -1,0 +1,148 @@
+using Mirror;
+using Steamworks;
+using Steamworks.Data;
+using UnityEngine;
+
+//Placeholder lobby screen drawn with IMGUI so it needs no canvas setup. Swap for real UI later, SteamLobbyManager holds all the logic.
+public class LobbyMenu : MonoBehaviour
+{
+    [SerializeField] private SteamLobbyManager lobby;
+
+    private string localAddress = "localhost";
+    private Vector2 listScroll;
+    private GUIStyle title, label, wrap;
+
+    private void Start()
+    {
+        if (lobby != null && lobby.SteamReady) lobby.RefreshLobbies();
+    }
+
+    private void OnGUI()
+    {
+        if (lobby == null) return;
+
+        SetupStyles();
+
+        float width = 460f;
+        GUILayout.BeginArea(new Rect((Screen.width - width) * 0.5f, 40f, width, Screen.height - 80f));
+
+        GUILayout.Label("FRIENDSHAPE", title);
+        GUILayout.Space(6f);
+
+        if (NetworkServer.active || NetworkClient.active) DrawInLobby();
+        else DrawMainMenu();
+
+        GUILayout.Space(10f);
+        if (!string.IsNullOrEmpty(lobby.Status)) GUILayout.Label(lobby.Status, wrap);
+
+        GUILayout.EndArea();
+    }
+
+    private void DrawMainMenu()
+    {
+        GUI.enabled = !lobby.Busy;
+
+        GUILayout.Label("Steam", label);
+        GUILayout.BeginHorizontal();
+        if (GUILayout.Button("Host a lobby", GUILayout.Height(34f))) lobby.HostSteam();
+        if (GUILayout.Button("Refresh lobby list", GUILayout.Height(34f))) lobby.RefreshLobbies();
+        GUILayout.EndHorizontal();
+
+        listScroll = GUILayout.BeginScrollView(listScroll, GUILayout.Height(150f));
+        foreach (Lobby found in lobby.FoundLobbies)
+        {
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(lobby.LobbyTitle(found) + "   " + found.MemberCount + "/" + found.MaxMembers, label);
+            if (GUILayout.Button("Join", GUILayout.Width(70f))) lobby.JoinSteam(found);
+            GUILayout.EndHorizontal();
+        }
+        GUILayout.EndScrollView();
+
+        GUILayout.Space(8f);
+        GUILayout.Label("Local test (no Steam, same PC or LAN)", label);
+        GUILayout.BeginHorizontal();
+        if (GUILayout.Button("Host local", GUILayout.Height(28f))) lobby.HostLocal();
+        localAddress = GUILayout.TextField(localAddress, GUILayout.Width(150f), GUILayout.Height(28f));
+        if (GUILayout.Button("Join local", GUILayout.Height(28f))) lobby.JoinLocal(localAddress);
+        GUILayout.EndHorizontal();
+
+        GUI.enabled = true;
+
+        GUILayout.Space(14f);
+        if (GUILayout.Button("Quit game", GUILayout.Height(30f))) QuitGame();
+    }
+
+    private void DrawInLobby()
+    {
+        FriendshapeNetworkManager manager = lobby.Manager;
+        bool isHost = NetworkServer.active;
+
+        GUILayout.Label(isHost ? "You are the host" : (NetworkClient.isConnected ? "Connected to the host" : "Connecting..."), label);
+        GUILayout.Space(4f);
+
+        GUILayout.Label("Pick your shape", label);
+        if (!manager.HasLobbyState)
+        {
+            GUILayout.Label("  waiting for the host...", label);
+        }
+        else
+        {
+            LobbyStateMessage state = manager.LobbyState;
+            for (int i = 0; i < state.owners.Length; i++)
+            {
+                bool mine = i == state.myShape;
+                bool taken = !string.IsNullOrEmpty(state.owners[i]);
+
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(manager.ShapeName(i), label, GUILayout.Width(90f));
+                GUILayout.Label(taken ? state.owners[i] + (mine ? "  (you)" : "") : "free", label);
+
+                GUI.enabled = !taken && !lobby.Busy; //a shape someone holds is locked until they switch or leave
+                if (GUILayout.Button(mine ? "Picked" : (taken ? "Taken" : "Pick"), GUILayout.Width(80f))) manager.RequestShape(i);
+                GUI.enabled = true;
+                GUILayout.EndHorizontal();
+            }
+        }
+
+        if (lobby.InLobby)
+        {
+            GUILayout.Space(4f);
+            GUILayout.Label("Steam lobby", label);
+            foreach (Friend member in lobby.SteamMembers) GUILayout.Label("  " + member.Name, label);
+        }
+
+        GUILayout.Space(8f);
+        GUILayout.BeginHorizontal();
+
+        if (isHost)
+        {
+            if (lobby.InLobby && GUILayout.Button("Invite friends", GUILayout.Height(34f))) lobby.InviteFriends();
+            if (GUILayout.Button("Start game", GUILayout.Height(34f))) manager.StartGame();
+        }
+        else
+        {
+            GUILayout.Label("Waiting for the host to start...", label);
+        }
+
+        if (GUILayout.Button("Leave", GUILayout.Height(34f))) lobby.Leave();
+        GUILayout.EndHorizontal();
+    }
+
+    private void QuitGame()
+    {
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#else
+        Application.Quit();
+#endif
+    }
+
+    private void SetupStyles()
+    {
+        if (title != null) return;
+
+        title = new GUIStyle(GUI.skin.label) { fontSize = 28, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+        label = new GUIStyle(GUI.skin.label) { fontSize = 15 };
+        wrap = new GUIStyle(label) { wordWrap = true };
+    }
+}

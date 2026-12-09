@@ -82,6 +82,16 @@ public class CircleController : NetworkBehaviour
         };
     }
 
+    public override void OnStartClient()
+    {
+        //only the owner simulates its body, every other copy just follows the NetworkTransform
+        if (isOwned) return;
+
+        rb.bodyType = RigidbodyType2D.Kinematic;
+        rb.linearVelocity = Vector2.zero;
+        rb.angularVelocity = 0f;
+    }
+
     private void OnEnable()
     {
         if (inputActions == null)
