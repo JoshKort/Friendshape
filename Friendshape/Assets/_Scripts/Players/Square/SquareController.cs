@@ -2,8 +2,8 @@ using Mirror;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-[RequireComponent(typeof(Rigidbody2D), typeof(PolygonCollider2D))]
-public class TriangleController : NetworkBehaviour
+[RequireComponent(typeof(Rigidbody2D), typeof(BoxCollider2D))]
+public class SquareController : NetworkBehaviour
 {
     const string PlayerMap = "Player";
     const string MoveActionName = "Move";
@@ -13,10 +13,12 @@ public class TriangleController : NetworkBehaviour
     [SerializeField] private InputActionAsset inputActions;
 
     [Header("Movement")]
-    [SerializeField] private float tumbleSpeed = 400f; //target spin on the ground (deg/sec). Every 120 degrees is one step, so speed is about side length * tumbleSpeed / 120
-    [SerializeField] private float tumbleAcceleration = 2000f; //how fast it spins up or down (deg/sec^2). Lower = more labored steps, higher = smoother roll
-    [SerializeField] private float airSpeed = 8f;
-    [SerializeField] private float airAcceleration = 30f;
+    [SerializeField] private float moveSpeed = 10f;
+    [SerializeField] private float acceleration = 120f; //ground: high = starts and stops almost instantly, lower for a softer feel
+    [SerializeField] private float airAcceleration = 60f; //air: same idea, applies when releasing input too
+    [SerializeField] private float slopeAlignSpeed = 360f; //max deg/sec it turns to match the ground
+    [SerializeField] private float slopeAlignStiffness = 10f; //how hard it pulls toward the ground angle, lower = lazier and smoother
+    [SerializeField] private float slopeAlignGrace = 0.15f; //keeps the slope angle this long after losing ground contact, so bumps don't flip it upright and back
 
     [Header("Jump")]
     [SerializeField] private float minJumpSpeed = 6f; //quick tap
@@ -27,11 +29,9 @@ public class TriangleController : NetworkBehaviour
     [Header("Weight")]
     [SerializeField] private float mass = 5f;
     [SerializeField] private float gravityScale = 2.5f;
-    [SerializeField] private float angularDamping = 1f; //how quickly the tumble dies once input is released
-    [SerializeField] private float linearDamping = 0f;
 
     [Header("Collider Material")]
-    [SerializeField] private float friction = 2f; //high: the corners must grip the ground for the tumble to turn into travel
+    [SerializeField] private float friction = 0f; //0 to prevent wall clinging
     [Range(0f, 1f), SerializeField] private float bounciness = 0f;
 
     //actions per player for multiplayer
@@ -40,13 +40,15 @@ public class TriangleController : NetworkBehaviour
     private InputAction jumpAction;
 
     private Rigidbody2D rb;
-    private PolygonCollider2D col;
+    private BoxCollider2D col;
 
     private float moveInput;
     private bool jumpHeld;
     private bool jumpRising;
     private float jumpPressedTime = -10f;
     private float lastGroundedTime = -10f;
+    private Vector2 groundNormal = Vector2.up;
+    private Vector2 jumpNormal = Vector2.up;
 
     //Mirror override for local testing
     bool HasControl => !NetworkClient.active || isLocalPlayer;
@@ -56,19 +58,20 @@ public class TriangleController : NetworkBehaviour
     private void Awake()
     {
         rb = GetComponent<Rigidbody2D>();
-        col = GetComponent<PolygonCollider2D>();
+        col = GetComponent<BoxCollider2D>();
 
         maxJumpSpeed = Mathf.Max(maxJumpSpeed, minJumpSpeed);
 
         rb.mass = mass;
         rb.gravityScale = gravityScale;
-        rb.linearDamping = linearDamping;
-        rb.angularDamping = angularDamping;
-        rb.freezeRotation = false; //the body really tumbles, so the hitbox is always exactly the visible shape
+        rb.linearDamping = 0f;
+        rb.freezeRotation = false; //allows lying flat on slopes
+        rb.angularDamping = 0f;
         rb.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
         rb.interpolation = RigidbodyInterpolation2D.Interpolate;
+        rb.sleepMode = RigidbodySleepMode2D.NeverSleep; 
 
-        col.sharedMaterial = new PhysicsMaterial2D("TriangleMaterial")
+        col.sharedMaterial = new PhysicsMaterial2D("SquareMaterial")
         {
             friction = friction,
             bounciness = bounciness
@@ -79,7 +82,7 @@ public class TriangleController : NetworkBehaviour
     {
         if (inputActions == null)
         {
-            Debug.LogError("TriangleController: no Input Actions asset assigned.", this);
+            Debug.LogError("SquareController: no Input Actions asset assigned.", this);
             return;
         }
 
@@ -119,20 +122,28 @@ public class TriangleController : NetworkBehaviour
 
         bool onGround = Time.time - lastGroundedTime <= 0.06f;
 
-        if (Mathf.Abs(moveInput) > 0.01f)
-        {
-            if (onGround) Tumble();
-            else AirControl();
-        }
-        //no input: nothing is driven. Angular damping and gravity let it flop over onto a flat side and stop
+        Vector2 tangent = onGround ? new Vector2(groundNormal.y, -groundNormal.x) : Vector2.right; //along the surface on the ground so slopes work
+
+        //drive the rotation by hand: lie flat on the slope underneath, back upright in the air. Goes through angular velocity so the solver keeps it from sinking into the ground
+        bool aligned = Time.time - lastGroundedTime <= slopeAlignGrace;
+        float targetAngle = aligned ? Mathf.Atan2(-groundNormal.x, groundNormal.y) * Mathf.Rad2Deg : 0f;
+        float angleError = Mathf.DeltaAngle(rb.rotation, targetAngle);
+        rb.angularVelocity = Mathf.Clamp(angleError * slopeAlignStiffness, -slopeAlignSpeed, slopeAlignSpeed);
+
+        //no momentum: speed always heads straight for input * moveSpeed, and for 0 when there's no input
+        float currentSpeed = Vector2.Dot(rb.linearVelocity, tangent);
+        float targetSpeed = moveInput * moveSpeed;
+        ApplySpeedChange(tangent, currentSpeed, targetSpeed, onGround ? acceleration : airAcceleration);
 
         bool buffered = Time.time - jumpPressedTime <= jumpBuffer;
         bool canJump = Time.time - lastGroundedTime <= coyoteTime;
 
         if (buffered && canJump)
         {
+            //launch away from the surface instead of straight up, so jumping off a ramp goes out along its angle
+            jumpNormal = groundNormal;
             Vector2 velocity = rb.linearVelocity;
-            velocity.y = jumpHeld ? maxJumpSpeed : minJumpSpeed;
+            velocity += jumpNormal * ((jumpHeld ? maxJumpSpeed : minJumpSpeed) - Vector2.Dot(velocity, jumpNormal));
             rb.linearVelocity = velocity;
 
             jumpRising = jumpHeld;
@@ -143,36 +154,31 @@ public class TriangleController : NetworkBehaviour
         if (jumpRising) //release mid jump
         {
             Vector2 velocity = rb.linearVelocity;
-            if (!jumpHeld && velocity.y > minJumpSpeed)
+            float launchSpeed = Vector2.Dot(velocity, jumpNormal); //speed along the jump direction
+            if (!jumpHeld && launchSpeed > minJumpSpeed)
             {
-                velocity.y = minJumpSpeed;
+                velocity -= jumpNormal * (launchSpeed - minJumpSpeed);
                 rb.linearVelocity = velocity;
+                launchSpeed = minJumpSpeed;
             }
 
-            if (!jumpHeld || velocity.y <= 0f) jumpRising = false;
+            if (!jumpHeld || launchSpeed <= 0f) jumpRising = false;
         }
     }
 
-    //drives the spin toward the target; the corners gripping the ground turn that spin into forward travel
-    private void Tumble()
+    private void ApplySpeedChange(Vector2 tangent, float currentSpeed, float targetSpeed, float accelerationRate)
     {
-        float targetSpin = -moveInput * tumbleSpeed; //clockwise (negative) = tumbling right
-        rb.angularVelocity = Mathf.MoveTowards(rb.angularVelocity, targetSpin, tumbleAcceleration * Time.fixedDeltaTime);
-    }
+        float allowedSpeedChange = accelerationRate * Time.fixedDeltaTime;
 
-    //steering while airborne; leaves speed alone if already above airSpeed in the input direction
-    private void AirControl()
-    {
-        float currentSpeed = rb.linearVelocity.x;
-        float targetSpeed = moveInput * airSpeed;
+        float newSpeed = Mathf.MoveTowards(currentSpeed, targetSpeed, allowedSpeedChange);
 
-        bool overspeed = Mathf.Abs(currentSpeed) > airSpeed && Mathf.Sign(currentSpeed) == Mathf.Sign(targetSpeed);
-        if (overspeed) return;
+        float speedChange = newSpeed - currentSpeed;
 
-        float newSpeed = Mathf.MoveTowards(currentSpeed, targetSpeed, airAcceleration * Time.fixedDeltaTime);
-        float accelerationNeeded = (newSpeed - currentSpeed) / Time.fixedDeltaTime;
+        if (Mathf.Abs(speedChange) < 0.001f) return;
 
-        rb.AddForce(Vector2.right * (accelerationNeeded * rb.mass), ForceMode2D.Force);
+        float accelerationNeeded = speedChange / Time.fixedDeltaTime;
+
+        rb.AddForce(tangent * accelerationNeeded * rb.mass, ForceMode2D.Force);
     }
 
     private void OnCollisionEnter2D(Collision2D collision) => CheckGround(collision);
@@ -182,9 +188,11 @@ public class TriangleController : NetworkBehaviour
     {
         for (int i = 0; i < collision.contactCount; i++)
         {
-            if (collision.GetContact(i).normal.y > 0.6f)
+            Vector2 colNormal = collision.GetContact(i).normal;
+            if (colNormal.y > 0.6f)
             {
                 lastGroundedTime = Time.time;
+                groundNormal = colNormal;
                 return;
             }
         }

@@ -73,6 +73,7 @@ public class CircleController : NetworkBehaviour
         rb.angularDamping = coastAngularDamping;
         rb.collisionDetectionMode = CollisionDetectionMode2D.Continuous; // fast ball, thin walls
         rb.interpolation = RigidbodyInterpolation2D.Interpolate;
+        rb.sleepMode = RigidbodySleepMode2D.NeverSleep;
 
         col.sharedMaterial = new PhysicsMaterial2D("CircleMaterial")
         {
