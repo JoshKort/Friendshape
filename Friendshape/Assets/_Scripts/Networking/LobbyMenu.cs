@@ -9,17 +9,25 @@ public class LobbyMenu : MonoBehaviour
     [SerializeField] private SteamLobbyManager lobby;
 
     private string localAddress = "localhost";
-    private Vector2 listScroll;
+    private Vector2 listScroll, friendScroll;
+    private bool showFriends;
     private GUIStyle title, label, wrap;
+
+    private SteamLobbyManager Lobby()
+    {
+        //after returning to the lobby scene the serialized reference points at a discarded copy, so use the live one
+        if (NetworkManager.singleton != null && (lobby == null || lobby.gameObject != NetworkManager.singleton.gameObject)) lobby = NetworkManager.singleton.GetComponent<SteamLobbyManager>();
+        return lobby;
+    }
 
     private void Start()
     {
-        if (lobby != null && lobby.SteamReady) lobby.RefreshLobbies();
+        if (Lobby() != null && lobby.SteamReady) lobby.RefreshLobbies();
     }
 
     private void OnGUI()
     {
-        if (lobby == null) return;
+        if (Lobby() == null) return;
 
         SetupStyles();
 
@@ -116,7 +124,11 @@ public class LobbyMenu : MonoBehaviour
 
         if (isHost)
         {
-            if (lobby.InLobby && GUILayout.Button("Invite friends", GUILayout.Height(34f))) lobby.InviteFriends();
+            if (lobby.InLobby && GUILayout.Button(showFriends ? "Hide friends" : "Invite friends", GUILayout.Height(34f)))
+            {
+                showFriends = !showFriends;
+                if (showFriends) lobby.RefreshFriends();
+            }
             if (GUILayout.Button("Start game", GUILayout.Height(34f))) manager.StartGame();
         }
         else
@@ -124,8 +136,29 @@ public class LobbyMenu : MonoBehaviour
             GUILayout.Label("Waiting for the host to start...", label);
         }
 
-        if (GUILayout.Button("Leave", GUILayout.Height(34f))) lobby.Leave();
+        if (GUILayout.Button("Leave", GUILayout.Height(34f)))
+        {
+            showFriends = false;
+            lobby.Leave();
+        }
         GUILayout.EndHorizontal();
+
+        if (showFriends && isHost && lobby.InLobby)
+        {
+            GUILayout.Space(6f);
+            GUILayout.Label("Online friends (they need the game running to join)", label);
+            friendScroll = GUILayout.BeginScrollView(friendScroll, GUILayout.Height(130f));
+            if (lobby.OnlineFriends.Count == 0) GUILayout.Label("  nobody online", label);
+
+            foreach (Friend friend in lobby.OnlineFriends)
+            {
+                GUILayout.BeginHorizontal();
+                GUILayout.Label(friend.Name + (friend.IsPlayingThisGame ? "  (in game)" : ""), label);
+                if (GUILayout.Button("Invite", GUILayout.Width(70f))) lobby.InviteFriend(friend);
+                GUILayout.EndHorizontal();
+            }
+            GUILayout.EndScrollView();
+        }
     }
 
     private void QuitGame()

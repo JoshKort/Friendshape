@@ -35,6 +35,7 @@ public static class LobbySceneBuilder
 
         //this object survives the scene change into the game (NetworkManager does DontDestroyOnLoad)
         var net = new GameObject("Network");
+        net.SetActive(false); //NetworkBootstrap switches it on only if no NetworkManager exists yet, so returning to this scene never makes a second one
         var kcp = net.AddComponent<KcpTransport>();
         var steam = net.AddComponent<FizzyFacepunch>();
         steam.SteamAppID = 480; //Spacewar, for development only
@@ -64,6 +65,11 @@ public static class LobbySceneBuilder
         lobbySO.FindProperty("steamTransport").objectReferenceValue = steam;
         lobbySO.FindProperty("localTransport").objectReferenceValue = kcp;
         lobbySO.ApplyModifiedPropertiesWithoutUndo();
+
+        var bootstrap = new GameObject("NetworkBootstrap").AddComponent<NetworkBootstrap>();
+        var bootstrapSO = new SerializedObject(bootstrap);
+        bootstrapSO.FindProperty("networkObject").objectReferenceValue = net;
+        bootstrapSO.ApplyModifiedPropertiesWithoutUndo();
 
         var menu = new GameObject("LobbyMenu").AddComponent<LobbyMenu>();
         var menuSO = new SerializedObject(menu);

@@ -161,9 +161,29 @@ public class SteamLobbyManager : MonoBehaviour
         return string.IsNullOrEmpty(title) ? "Lobby" : title;
     }
 
-    public void InviteFriends()
+    public List<Friend> OnlineFriends { get; } = new List<Friend>();
+
+    //online Steam friends, playing this game first. Refreshed when the invite panel opens, not every frame
+    public void RefreshFriends()
     {
-        if (inLobby && SteamReady) SteamFriends.OpenGameInviteOverlay(lobby.Id);
+        OnlineFriends.Clear();
+        if (!SteamReady) return;
+
+        foreach (Friend friend in SteamFriends.GetFriends())
+        {
+            if (friend.IsOnline) OnlineFriends.Add(friend);
+        }
+
+        OnlineFriends.Sort((a, b) => b.IsPlayingThisGame.CompareTo(a.IsPlayingThisGame));
+    }
+
+    //sends a Steam invite straight to the friend's Steam client (no overlay needed); accepting it while the game is running joins this lobby
+    public void InviteFriend(Friend friend)
+    {
+        if (!inLobby || !SteamReady) return;
+
+        bool sent = lobby.InviteFriend(friend.Id);
+        Status = sent ? "Invited " + friend.Name + ". They need the game running to join from the invite." : "Couldn't send the invite.";
     }
 
     //friend clicked "Join Game" in the Steam overlay / friends list
