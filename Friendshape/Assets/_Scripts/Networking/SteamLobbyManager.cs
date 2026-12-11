@@ -15,6 +15,7 @@ public class SteamLobbyManager : MonoBehaviour
     const string GameId = "friendshape-v1"; //the shared Spacewar app id is full of other people's lobbies, so lobbies are filtered by this
     const string KeyHost = "host_steam_id";
     const string KeyName = "lobby_name";
+    const float ConnectTimeout = 15f;
 
     [SerializeField] private FizzyFacepunch steamTransport;
     [SerializeField] private Transport localTransport; //KCP
@@ -22,6 +23,9 @@ public class SteamLobbyManager : MonoBehaviour
     private FriendshapeNetworkManager manager;
     private Lobby lobby;
     private bool inLobby;
+    private bool hostingLobby; //we created the Steam lobby
+    private float connectDeadline; //client gives up if the host never answers
+    private bool wasConnected;
 
     public bool SteamReady => SteamClient.IsValid;
     public bool InLobby => inLobby;
@@ -86,6 +90,7 @@ public class SteamLobbyManager : MonoBehaviour
             lobby.SetData(KeyHost, SteamClient.SteamId.ToString());
             lobby.SetData(KeyName, SteamClient.Name + "'s lobby");
             inLobby = true;
+            hostingLobby = true;
 
             manager.StartHost();
             Status = "Lobby is open. Friends can join from the lobby list, or use Invite.";
@@ -141,10 +146,18 @@ public class SteamLobbyManager : MonoBehaviour
             inLobby = true;
 
             string hostId = lobby.GetData(KeyHost);
-            if (string.IsNullOrEmpty(hostId)) { Status = "That lobby has no host."; LeaveSteamLobby(); return; }
+            if (string.IsNullOrEmpty(hostId) || !HostIsInLobby(hostId))
+            {
+                //a lobby can stay listed for a moment after its host leaves
+                Status = "That lobby is gone, the host has left.";
+                FoundLobbies.RemoveAll(l => l.Id == target.Id);
+                LeaveSteamLobby();
+                return;
+            }
 
             manager.networkAddress = hostId;
             manager.StartClient();
+            connectDeadline = Time.time + ConnectTimeout;
             Status = "Connecting to the host...";
         }
         catch (Exception e)
@@ -211,6 +224,7 @@ public class SteamLobbyManager : MonoBehaviour
         IsLocalMode = true;
         manager.networkAddress = string.IsNullOrWhiteSpace(address) ? "localhost" : address.Trim();
         manager.StartClient();
+        connectDeadline = Time.time + ConnectTimeout;
         Status = "Connecting to " + manager.networkAddress + "...";
     }
 
@@ -220,6 +234,8 @@ public class SteamLobbyManager : MonoBehaviour
     {
         LeaveSteamLobby();
         IsLocalMode = false;
+        connectDeadline = 0f;
+        wasConnected = false;
 
         if (NetworkServer.active && NetworkClient.isConnected) manager.StopHost();
         else if (NetworkClient.isConnected || NetworkClient.active) manager.StopClient();
@@ -232,17 +248,67 @@ public class SteamLobbyManager : MonoBehaviour
     {
         if (!inLobby) return;
 
-        try { lobby.Leave(); }
+        try
+        {
+            if (hostingLobby)
+            {
+                //Steam keeps a lobby listed while anyone is still in it, so take it off the list and close it before leaving
+                lobby.SetJoinable(false);
+                lobby.DeleteData(KeyGame);
+                lobby.DeleteData(KeyHost);
+                lobby.DeleteData(KeyName);
+            }
+
+            lobby.Leave();
+        }
         catch (Exception e) { Debug.LogException(e); }
+
         inLobby = false;
+        hostingLobby = false;
+    }
+
+    //is the host still one of the lobby's members (a lobby can linger on the list after its host left)
+    private bool HostIsInLobby(string hostId)
+    {
+        foreach (Friend member in lobby.Members)
+        {
+            if (member.Id.ToString() == hostId) return true;
+        }
+        return false;
     }
 
     //the host going away or the connection dropping ends the lobby for us too
     private void Update()
     {
         bool connected = NetworkServer.active || NetworkClient.active;
+
+        if (NetworkClient.isConnected)
+        {
+            connectDeadline = 0f;
+            wasConnected = true;
+        }
+        else if (connectDeadline > 0f && NetworkClient.active && !NetworkServer.active && Time.time > connectDeadline)
+        {
+            Leave();
+            Status = "Couldn't reach the host. The lobby may have closed.";
+            return;
+        }
+
         if (!connected && inLobby) LeaveSteamLobby();
         if (!connected && IsLocalMode) IsLocalMode = false;
+
+        if (!connected && wasConnected)
+        {
+            wasConnected = false;
+            connectDeadline = 0f;
+            Status = "Disconnected: the host left or the connection was lost.";
+        }
+    }
+
+    //closing the game while hosting must still close the lobby
+    private void OnApplicationQuit()
+    {
+        LeaveSteamLobby();
     }
 
     // ---------------------------------------------------------------- helpers

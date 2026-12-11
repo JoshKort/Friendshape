@@ -46,6 +46,7 @@ public class Squish2D : MonoBehaviour
     private float nextImpactTime;
     private float lastCollisionTime = -10f;
     private float rollAngle;
+    private float lastX; //for rolling by distance moved, which also works on remote copies whose body has no velocity
 
     private float baseRadius;
     private Vector2 baseBoxSize;
@@ -57,6 +58,7 @@ public class Squish2D : MonoBehaviour
     private void Awake()
     {
         rb = GetComponent<Rigidbody2D>();
+        lastX = transform.position.x;
 
         if (circleCollider == null) circleCollider = GetComponent<CircleCollider2D>();
         if (circleCollider != null) baseRadius = circleCollider.radius;
@@ -126,6 +128,10 @@ public class Squish2D : MonoBehaviour
 
     private void ApplyVisual()
     {
+        //remote players are kinematic and synced by position, so their velocity is zero: measure the roll from how far the body actually moved
+        float movedX = Mathf.Clamp(transform.position.x - lastX, -2f, 2f);
+        lastX = transform.position.x;
+
         if (squishPivot == null) return;
 
         float angle = Mathf.Atan2(squishNormal.y, squishNormal.x) * Mathf.Rad2Deg;
@@ -144,7 +150,7 @@ public class Squish2D : MonoBehaviour
         }
         else
         {
-            if (applyRoll) rollAngle -= rb.linearVelocity.x * Time.deltaTime / rollRadius * Mathf.Rad2Deg; // Dist travelled / radius = angle rolled (only horizontal)
+            if (applyRoll) rollAngle -= movedX / rollRadius * Mathf.Rad2Deg; // Dist travelled / radius = angle rolled (only horizontal)
             rollArt.rotation = Quaternion.Euler(0f, 0f, rollAngle);
         }
     }
