@@ -41,6 +41,9 @@ public class Squish2D : MonoBehaviour
     private BoxCollider2D boxCollider;
     private float compression; // 0 = unchanged, + = squashed, - = stretched
     private float compressionVelocity;
+    private float heldCompression; //the spring rests here instead of 0 while something is holding the body squashed (charge jump)
+    private bool shrinkPaused; //from a hold until the spring is back to normal
+    private CapsuleCollider2D heldCollider; //flat stand-in for the circle while it is held squashed
     private Vector2 squishNormal = Vector2.up;
     private Vector2 preStepVelocity;
     private float nextImpactTime;
@@ -85,6 +88,7 @@ public class Squish2D : MonoBehaviour
 
         preStepVelocity = velocity; //get velocity before collision
 
+        ApplyHeldCollider();
         ApplyColliderShrink();
     }
 
@@ -100,7 +104,7 @@ public class Squish2D : MonoBehaviour
 
     private void StepSpring()
     {
-        if (Mathf.Abs(compression) < 0.0001f && Mathf.Abs(compressionVelocity) < 0.0001f)
+        if (heldCompression == 0f && Mathf.Abs(compression) < 0.0001f && Mathf.Abs(compressionVelocity) < 0.0001f)
         {
             compression = 0f;
             compressionVelocity = 0f;
@@ -110,13 +114,14 @@ public class Squish2D : MonoBehaviour
         float dt = Mathf.Min(Time.deltaTime, 1f / 30f);
         float damping = 2f * dampingRatio * Mathf.Sqrt(stiffness);
 
-        float accel = -stiffness * compression - damping * compressionVelocity;
+        float accel = -stiffness * (compression - heldCompression) - damping * compressionVelocity;
         compressionVelocity += accel * dt;
         compression += compressionVelocity * dt;
 
-        if (compression > maxCompression)
+        float limit = Mathf.Max(maxCompression, heldCompression);
+        if (compression > limit)
         {
-            compression = maxCompression;
+            compression = limit;
             if (compressionVelocity > 0f) compressionVelocity = 0f;
         }
         else if (compression < -maxStretch)
@@ -150,9 +155,49 @@ public class Squish2D : MonoBehaviour
         }
         else
         {
-            if (applyRoll) rollAngle -= movedX / rollRadius * Mathf.Rad2Deg; // Dist travelled / radius = angle rolled (only horizontal)
+            if (applyRoll && heldCompression == 0f) rollAngle -= movedX / rollRadius * Mathf.Rad2Deg; // Dist travelled / radius = angle rolled (only horizontal). Held down = skidding, not rolling
             rollArt.rotation = Quaternion.Euler(0f, 0f, rollAngle);
         }
+    }
+
+    //a circle collider can't be flattened, so a capsule takes its place while the body is held down
+    private void UseHeldCollider(bool use)
+    {
+        if (circleCollider == null) return;
+
+        if (heldCollider == null)
+        {
+            if (!use) return;
+            heldCollider = gameObject.AddComponent<CapsuleCollider2D>();
+            heldCollider.direction = CapsuleDirection2D.Horizontal;
+        }
+
+        if (use)
+        {
+            //the capsule turns with the body, so level the body first (a circle looks the same either way, the art rolls separately)
+            rb.rotation = 0f;
+            transform.rotation = Quaternion.identity;
+            circleCollider.radius = baseRadius;
+            appliedShrink = 0f;
+            heldCollider.sharedMaterial = circleCollider.sharedMaterial;
+        }
+
+        rb.freezeRotation = use;
+        heldCollider.enabled = use;
+        circleCollider.enabled = !use;
+        if (use) ApplyHeldCollider();
+    }
+
+    //same width and height as the squashed sprite, with the bottom edge staying where the circle's was
+    private void ApplyHeldCollider()
+    {
+        if (heldCollider == null || !heldCollider.enabled) return;
+
+        float squash = Mathf.Clamp(compression, 0f, 0.6f);
+        float diameter = baseRadius * 2f;
+
+        heldCollider.size = new Vector2(diameter * (1f + squash * volumeFactor), diameter * (1f - squash));
+        heldCollider.offset = circleCollider.offset + Vector2.down * (baseRadius * squash);
     }
 
     //shrink only, along the impact normal, never grows
@@ -160,7 +205,9 @@ public class Squish2D : MonoBehaviour
     {
         if (colliderShrink <= 0f) return;
 
-        float shrink = colliderShrink * Mathf.Clamp01(compression);
+        //no shrink while held down: the body would sink and then pop when released
+        if (heldCompression == 0f && compression <= 0f) shrinkPaused = false;
+        float shrink = shrinkPaused ? 0f : colliderShrink * Mathf.Clamp01(compression);
         if (Mathf.Abs(shrink - appliedShrink) < 0.0005f) return;
         appliedShrink = shrink;
 
@@ -228,6 +275,21 @@ public class Squish2D : MonoBehaviour
         squishNormal = normal.normalized;
 
         compressionVelocity += excess * kickStrength * Mathf.Sqrt(stiffness);
+    }
+
+    //Public: hold the body squashed against the ground by this amount (0 = let go, it springs back by itself)
+    public void SetHold(float amount)
+    {
+        float previous = heldCompression;
+        heldCompression = Mathf.Clamp(amount, 0f, 0.6f);
+        if (previous == 0f && heldCompression > 0f) UseHeldCollider(true);
+        else if (previous > 0f && heldCompression == 0f) UseHeldCollider(false);
+
+        if (heldCompression > 0f)
+        {
+            squishNormal = Vector2.up;
+            shrinkPaused = true;
+        }
     }
 
     //Public: stretches along up, speed is the upward speed gained
