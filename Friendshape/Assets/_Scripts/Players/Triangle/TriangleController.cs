@@ -66,10 +66,10 @@ public class TriangleController : NetworkBehaviour
         rb.gravityScale = gravityScale;
         rb.linearDamping = linearDamping;
         rb.angularDamping = angularDamping;
-        rb.freezeRotation = false; //the body really tumbles, so the hitbox is always exactly the visible shape
+        rb.freezeRotation = false;
         rb.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
         rb.interpolation = RigidbodyInterpolation2D.Interpolate;
-        rb.sleepMode = RigidbodySleepMode2D.NeverSleep; //a sleeping body stops getting collision stays, so the ground check goes stale and jumps fail
+        rb.sleepMode = RigidbodySleepMode2D.NeverSleep;
 
         col.sharedMaterial = new PhysicsMaterial2D("TriangleMaterial")
         {
@@ -80,7 +80,6 @@ public class TriangleController : NetworkBehaviour
 
     public override void OnStartClient()
     {
-        //only the owner simulates its body, every other copy just follows the NetworkTransform
         if (isOwned) return;
 
         rb.bodyType = RigidbodyType2D.Kinematic;
@@ -137,7 +136,6 @@ public class TriangleController : NetworkBehaviour
             if (onGround) Tumble();
             else AirControl();
         }
-        //no input: nothing is driven. Angular damping and gravity let it flop over onto a flat side and stop
 
         bool buffered = Time.time - jumpPressedTime <= jumpBuffer;
         bool canJump = Time.time - lastGroundedTime <= coyoteTime;
@@ -166,19 +164,17 @@ public class TriangleController : NetworkBehaviour
         }
     }
 
-    //drives the spin toward the target; the corners gripping the ground turn that spin into forward travel
+
     private void Tumble()
     {
-        //nudge off a flat side so the first step doesn't lag behind the input
         bool slow = Mathf.Abs(rb.linearVelocity.x) < startAssistSpeed;
         bool sameDirection = rb.linearVelocity.x * moveInput >= 0f;
         if (slow && sameDirection) rb.AddForce(Vector2.right * (moveInput * startAssist * rb.mass), ForceMode2D.Force);
 
-        float targetSpin = -moveInput * tumbleSpeed; //clockwise (negative) = tumbling right
+        float targetSpin = -moveInput * tumbleSpeed;
         rb.angularVelocity = Mathf.MoveTowards(rb.angularVelocity, targetSpin, tumbleAcceleration * Time.fixedDeltaTime);
     }
 
-    //steering while airborne; leaves speed alone if already above airSpeed in the input direction
     private void AirControl()
     {
         float currentSpeed = rb.linearVelocity.x;

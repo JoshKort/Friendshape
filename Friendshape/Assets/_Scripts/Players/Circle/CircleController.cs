@@ -92,11 +92,10 @@ public class CircleController : NetworkBehaviour
     //Mirror override for local testing
     bool HasControl => !NetworkClient.active || isLocalPlayer;
 
-    //Check for other later systems (dash art, sounds, camera)
     public Vector2 Velocity => rb != null ? rb.linearVelocity : Vector2.zero;
     public bool IsCharging => HasControl ? isCharging : syncCharging;
     public float Charge01 => Mathf.Clamp01((HasControl ? chargeTime : remoteChargeTime) / maxChargeTime);
-    public event System.Action<int> Dashed; //direction: -1 left, 1 right. Raised on every player's screen
+    public event System.Action<int> Dashed;
 
     private void Awake()
     {
@@ -110,7 +109,7 @@ public class CircleController : NetworkBehaviour
         rb.gravityScale = gravityScale;
         rb.linearDamping = coastLinearDamping;
         rb.angularDamping = coastAngularDamping;
-        rb.collisionDetectionMode = CollisionDetectionMode2D.Continuous; // fast ball, thin walls
+        rb.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
         rb.interpolation = RigidbodyInterpolation2D.Interpolate;
         rb.sleepMode = RigidbodySleepMode2D.NeverSleep;
 
@@ -123,7 +122,6 @@ public class CircleController : NetworkBehaviour
 
     public override void OnStartClient()
     {
-        //only the owner simulates its body, every other copy just follows the NetworkTransform
         if (isOwned) return;
 
         rb.bodyType = RigidbodyType2D.Kinematic;
@@ -183,15 +181,14 @@ public class CircleController : NetworkBehaviour
 
         Vector2 tangent = onGround ? new Vector2(groundNormal.y, -groundNormal.x) : Vector2.right; //ground check for slope interaction and air force
 
-        if (UpdateCharge(onGround, tangent)) return; //charging: no movement, jumping or dashing
+        if (UpdateCharge(onGround, tangent)) return; //locks movement during charge jump
 
-        if (UpdateDash(onGround, tangent)) return; //mid dash: velocity is fully driven
+        if (UpdateDash(onGround, tangent)) return; //velocity incrementation during dash
 
         Move(onGround, tangent);
         UpdateJump();
     }
 
-    // ---------------------------------------------------------------- movement
 
     private void Move(bool onGround, Vector2 tangent)
     {
@@ -201,10 +198,9 @@ public class CircleController : NetworkBehaviour
         {
             float speedInInput = currentSpeed * Mathf.Sign(moveInput); //negative while turning around
 
-            //the small margin matters: rolling drag nibbles just under cruise speed every step, which would block the build up
             if (speedInInput < cruiseSpeed * Mathf.Abs(moveInput) - 0.3f)
             {
-                //getting going or turning around: quick
+                //getting going or turning around
                 float movementAcceleration = onGround ? acceleration : airAcceleration;
                 if (onGround && speedInInput < -stopSpeed) movementAcceleration = turnAcceleration;
 
@@ -252,12 +248,9 @@ public class CircleController : NetworkBehaviour
         }
     }
 
-    // ---------------------------------------------------------------- charge jump
 
-    //returns true while the ball is squished down
-    private bool UpdateCharge(bool onGround, Vector2 tangent)
+    private bool UpdateCharge(bool onGround, Vector2 tangent) //returns true while the ball is squished down
     {
-        //coyote time here too, so a one frame loss of contact doesn't throw the charge away
         bool footing = Time.time - lastGroundedTime <= coyoteTime;
 
         if (chargeHeld && footing && Time.time >= dashEndTime)
@@ -267,7 +260,7 @@ public class CircleController : NetworkBehaviour
             chargeTime = Mathf.Min(chargeTime + Time.fixedDeltaTime, maxChargeTime);
             if (squish != null) squish.SetHold(Mathf.Lerp(minChargeSquish, maxChargeSquish, chargeTime / maxChargeTime));
 
-            //skid to a stop and stay put, also on slopes
+            //skid to a stop
             float currentSpeed = Vector2.Dot(rb.linearVelocity, tangent);
             ApplySpeedChange(tangent, currentSpeed, 0f, skidDeceleration);
             rb.angularVelocity = 0f;
@@ -279,7 +272,7 @@ public class CircleController : NetworkBehaviour
 
         if (!isCharging) return false;
 
-        //released (or the ground disappeared): launch if it was held long enough and the key was let go on the ground
+        //released charge
         bool launch = !chargeHeld && chargeTime >= minChargeTime && Time.time - lastGroundedTime <= coyoteTime;
         float power = Mathf.InverseLerp(minChargeTime, maxChargeTime, chargeTime);
 
@@ -313,7 +306,6 @@ public class CircleController : NetworkBehaviour
         if (isOwned && NetworkClient.active) CmdSetCharging(charging);
     }
 
-    //other players' copies: play the same squish from the synced flag
     private void ShowRemoteCharge()
     {
         if (squish == null) return;
@@ -336,17 +328,15 @@ public class CircleController : NetworkBehaviour
     [Command]
     private void CmdLaunched(float speed) => RpcLaunched(speed);
 
-    //the takeoff stretch is detected from velocity, which remote copies don't have
     [ClientRpc(includeOwner = false)]
     private void RpcLaunched(float speed)
     {
         if (squish != null) squish.AddTakeoff(speed);
     }
 
-    // ---------------------------------------------------------------- dash
 
-    //returns true while the dash is driving the velocity
-    private bool UpdateDash(bool onGround, Vector2 tangent)
+
+    private bool UpdateDash(bool onGround, Vector2 tangent) //returns true while the dash is driving the velocity
     {
         bool buffered = Time.time - dashPressedTime <= jumpBuffer;
         bool ready = Time.time >= nextDashTime && (onGround || !airDashUsed);
@@ -360,7 +350,7 @@ public class CircleController : NetworkBehaviour
 
             float carried = Vector2.Dot(rb.linearVelocity, tangent) * facing; //speed already going the dash way
             currentDashSpeed = Mathf.Max(dashSpeed, carried + dashBoost);
-            currentDashSpeed = Mathf.Min(currentDashSpeed, Mathf.Max(maxSpeed, carried)); //cap at top speed, but never slow down
+            currentDashSpeed = Mathf.Min(currentDashSpeed, Mathf.Max(maxSpeed, carried)); //cap at max speed
             jumpRising = false;
 
             if (isOwned && NetworkClient.active) CmdDashed(facing);
@@ -369,7 +359,7 @@ public class CircleController : NetworkBehaviour
 
         if (Time.time >= dashEndTime) return false;
 
-        //jumping cancels the dash and carries its speed into the air
+        //jumping converts dash momentum airborne
         if (Time.time - jumpPressedTime <= jumpBuffer && Time.time - lastGroundedTime <= coyoteTime)
         {
             dashEndTime = -10f;
@@ -377,8 +367,8 @@ public class CircleController : NetworkBehaviour
         }
 
         Vector2 velocity = tangent * (facing * currentDashSpeed);
-        if (!onGround) velocity.y = 0f; //air dash flies flat
-        rb.angularVelocity = -facing * currentDashSpeed / col.radius * Mathf.Rad2Deg; //spin to match, or friction eats part of the burst afterwards
+        if (!onGround) velocity.y = 0f;
+        rb.angularVelocity = -facing * currentDashSpeed / col.radius * Mathf.Rad2Deg;
         rb.linearVelocity = velocity;
 
         return true;
@@ -390,7 +380,6 @@ public class CircleController : NetworkBehaviour
     [ClientRpc(includeOwner = false)]
     private void RpcDashed(int direction) => Dashed?.Invoke(direction);
 
-    // ---------------------------------------------------------------- helpers
 
     private void ApplyRollingResistance(Vector2 tangent)
     {
@@ -402,14 +391,13 @@ public class CircleController : NetworkBehaviour
         {
             Vector2 velocity = rb.linearVelocity;
 
-            velocity -= tangent * currentSpeed; //force complete stop
+            velocity -= tangent * currentSpeed;
             rb.linearVelocity = velocity;
 
             rb.angularVelocity = 0f;
             return;
         }
 
-        //slopes use the lighter resistance
         float rate = flatGround ? deceleration : slopeDeceleration;
         ApplySpeedChange(tangent, currentSpeed, 0f, rate);
     }

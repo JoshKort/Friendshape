@@ -7,7 +7,7 @@ using Steamworks.Data;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-//Steam lobby + transport switching. Host creates a lobby holding the host's SteamID, friends find it in the lobby list or through the Steam overlay, then Mirror connects over FizzyFacepunch.
+//Steam lobby + transport switching: Host creates a lobby holding the host's SteamID, friends find it in the lobby list or through the Steam overlay, then Mirror connects over FizzyFacepunch.
 //Local mode skips Steam and uses KCP, so two copies of the game on one PC can test together.
 public class SteamLobbyManager : MonoBehaviour
 {
@@ -51,7 +51,6 @@ public class SteamLobbyManager : MonoBehaviour
 
     private void Start()
     {
-        //the transport's Awake may have run after our OnEnable, so hook up here as well
         if (SteamClient.IsValid)
         {
             SteamFriends.OnGameLobbyJoinRequested -= OnJoinRequested;
@@ -68,7 +67,7 @@ public class SteamLobbyManager : MonoBehaviour
         if (SteamClient.IsValid) SteamFriends.OnGameLobbyJoinRequested -= OnJoinRequested;
     }
 
-    // ---------------------------------------------------------------- steam
+
 
     public async void HostSteam()
     {
@@ -176,7 +175,7 @@ public class SteamLobbyManager : MonoBehaviour
 
     public List<Friend> OnlineFriends { get; } = new List<Friend>();
 
-    //online Steam friends, playing this game first. Refreshed when the invite panel opens, not every frame
+    //online Steam friends, in game listed first
     public void RefreshFriends()
     {
         OnlineFriends.Clear();
@@ -190,7 +189,7 @@ public class SteamLobbyManager : MonoBehaviour
         OnlineFriends.Sort((a, b) => b.IsPlayingThisGame.CompareTo(a.IsPlayingThisGame));
     }
 
-    //sends a Steam invite straight to the friend's Steam client (no overlay needed); accepting it while the game is running joins this lobby
+    //sends a Steam invite straight to the friend's Steam client
     public void InviteFriend(Friend friend)
     {
         if (!inLobby || !SteamReady) return;
@@ -199,14 +198,14 @@ public class SteamLobbyManager : MonoBehaviour
         Status = sent ? "Invited " + friend.Name + ". They need the game running to join from the invite." : "Couldn't send the invite.";
     }
 
-    //friend clicked "Join Game" in the Steam overlay / friends list
+    //friend joined game via Steam overlay / friends list
     private void OnJoinRequested(Lobby requested, SteamId friend)
     {
         if (inLobby || NetworkClient.active || NetworkServer.active) return;
         JoinSteam(requested);
     }
 
-    // ---------------------------------------------------------------- local
+
 
     public void HostLocal()
     {
@@ -228,7 +227,7 @@ public class SteamLobbyManager : MonoBehaviour
         Status = "Connecting to " + manager.networkAddress + "...";
     }
 
-    // ---------------------------------------------------------------- leaving
+
 
     public void Leave()
     {
@@ -305,13 +304,13 @@ public class SteamLobbyManager : MonoBehaviour
         }
     }
 
-    //closing the game while hosting must still close the lobby
+    //closing the game while hosting0 closes the lobby
     private void OnApplicationQuit()
     {
         LeaveSteamLobby();
     }
 
-    // ---------------------------------------------------------------- helpers
+
 
     private bool CheckSteam()
     {

@@ -1,8 +1,8 @@
 using Mirror;
 using UnityEngine;
 
-//The Network object lives in the lobby scene but survives scene changes (NetworkManager does DontDestroyOnLoad), so loading the lobby again would create a second copy.
-//The copy in the scene starts disabled: this only switches it on if no NetworkManager exists yet, otherwise it throws the copy away.
+//The Network object lives in the lobby scene but transfers on scene change (NetworkManager does DontDestroyOnLoad), loading a lobby creates a copy.
+//The copy in the scene starts off and will be used if no NetworkManager exists, otherwise it's deleted.
 public class NetworkBootstrap : MonoBehaviour
 {
     [SerializeField] private GameObject networkObject;

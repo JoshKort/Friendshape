@@ -1,18 +1,16 @@
 using Mirror;
 using UnityEngine;
 
-//Put on the Main Camera of a level. Every computer runs its own copy of the level, so this simply follows whoever is played on this one.
-//It never changes the camera's size, set that on the Camera itself.
 [RequireComponent(typeof(Camera))]
 public class PlayerCamera : MonoBehaviour
 {
     [Header("Follow")]
-    [SerializeField] private Vector2 offset = new Vector2(0f, 1f); //where the player sits relative to the middle of the screen
-    [SerializeField] private float smoothTime = 0.15f; //0 = locked on, higher = lazier
-    [SerializeField] private Vector2 maxLag = new Vector2(3f, 2f); //the player never gets further than this from the middle, however fast
+    [SerializeField] private Vector2 offset = new Vector2(0f, 1f);
+    [SerializeField] private float smoothTime = 0.15f;
+    [SerializeField] private Vector2 maxDelay = new Vector2(3f, 2f);
 
     [Header("Look Ahead")]
-    [SerializeField] private float lookAhead = 0.15f; //seconds of travel to peek ahead horizontally
+    [SerializeField] private float lookAhead = 0.15f;
     [SerializeField] private float maxLookAhead = 4f;
 
     private Transform target;
@@ -21,7 +19,7 @@ public class PlayerCamera : MonoBehaviour
     private Vector3 followVelocity;
     private float nextSearchTime;
 
-    //for later: cutscenes, spectating a friend...
+    //public set for potential changes in future such as spectating
     public void SetTarget(Transform newTarget)
     {
         target = newTarget;
@@ -33,7 +31,7 @@ public class PlayerCamera : MonoBehaviour
 
         Vector3 start = target.position + (Vector3)offset;
         start.z = transform.position.z;
-        transform.position = start; //snap, don't swoop in from across the level
+        transform.position = start;
     }
 
     private void LateUpdate()
@@ -46,7 +44,7 @@ public class PlayerCamera : MonoBehaviour
 
         if (Time.deltaTime <= 0f) return;
 
-        //measured from movement so it works for any kind of player body
+        //smooth movement
         Vector2 velocity = (target.position - lastTargetPosition) / Time.deltaTime;
         lastTargetPosition = target.position;
         targetVelocity = Vector2.Lerp(targetVelocity, velocity, 1f - Mathf.Exp(-10f * Time.deltaTime));
@@ -57,22 +55,23 @@ public class PlayerCamera : MonoBehaviour
         wanted.z = transform.position.z;
 
         Vector3 next = Vector3.SmoothDamp(transform.position, wanted, ref followVelocity, smoothTime);
-        float sideLimit = Mathf.Max(maxLag.x, maxLookAhead);
+        float sideLimit = Mathf.Max(maxDelay.x, maxLookAhead);
         next.x = Mathf.Clamp(next.x, middle.x - sideLimit, middle.x + sideLimit);
-        next.y = Mathf.Clamp(next.y, middle.y - maxLag.y, middle.y + maxLag.y);
+        next.y = Mathf.Clamp(next.y, middle.y - maxDelay.y, middle.y + maxDelay.y);
         transform.position = next;
     }
 
     private void FindTarget()
     {
-        if (NetworkClient.active)
+        if (NetworkClient.active) //online: client player detection
         {
-            //online: only ever our own player, which appears a moment after the scene loads
-            if (NetworkClient.localPlayer != null) SetTarget(NetworkClient.localPlayer.transform);
+            if (NetworkClient.localPlayer != null) 
+                SetTarget(NetworkClient.localPlayer.transform);
+
             return;
         }
 
-        //offline test scenes: whichever shape was spawned
+        //offline testing: local shape detection
         if (Time.time < nextSearchTime) return;
         nextSearchTime = Time.time + 0.25f;
 

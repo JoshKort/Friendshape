@@ -45,7 +45,7 @@ public class FriendshapeNetworkManager : NetworkManager
     //slot for a connection, -1 if unknown (server only)
     public int SlotOf(int connectionId) => slots.TryGetValue(connectionId, out int slot) ? slot : -1;
 
-    // ---------------------------------------------------------------- server
+
 
     public override void OnStartServer()
     {
@@ -92,7 +92,7 @@ public class FriendshapeNetworkManager : NetworkManager
         if (cleaned.Length > 24) cleaned = cleaned.Substring(0, 24);
         playerNames[conn.connectionId] = cleaned;
 
-        //a shape someone else holds stays locked
+
         bool inRange = msg.wantedShape >= 0 && msg.wantedShape < MaxPlayers;
         bool takenByOther = slots.Any(pair => pair.Value == msg.wantedShape && pair.Key != conn.connectionId);
         if (inRange && !takenByOther) slots[conn.connectionId] = msg.wantedShape;
@@ -151,7 +151,7 @@ public class FriendshapeNetworkManager : NetworkManager
         playerNames.Clear();
     }
 
-    // ---------------------------------------------------------------- client
+
 
     public override void OnStartClient()
     {
@@ -177,7 +177,7 @@ public class FriendshapeNetworkManager : NetworkManager
         HasLobbyState = false;
     }
 
-    //pass -1 to just send your name
+    //pass -1 to send your name
     public void RequestShape(int shape)
     {
         if (!NetworkClient.isConnected) return;

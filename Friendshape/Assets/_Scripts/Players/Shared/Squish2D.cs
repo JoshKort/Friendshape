@@ -133,7 +133,6 @@ public class Squish2D : MonoBehaviour
 
     private void ApplyVisual()
     {
-        //remote players are kinematic and synced by position, so their velocity is zero: measure the roll from how far the body actually moved
         float movedX = Mathf.Clamp(transform.position.x - lastX, -2f, 2f);
         lastX = transform.position.x;
 
@@ -143,7 +142,6 @@ public class Squish2D : MonoBehaviour
         squishPivot.rotation = Quaternion.Euler(0f, 0f, angle);
         squishPivot.localScale = new Vector3(1f - compression, 1f + compression * volumeFactor, 1f);
 
-        //the surface is on the -normal side, so shifting the center by -normal * extent * compression keeps that edge in place
         Vector2 shift = anchorToSurface ? -squishNormal * (anchorExtent * compression) : Vector2.zero;
         squishPivot.localPosition = transform.InverseTransformVector(shift);
 
@@ -160,7 +158,7 @@ public class Squish2D : MonoBehaviour
         }
     }
 
-    //a circle collider can't be flattened, so a capsule takes its place while the body is held down
+    //capsule collider override for squishing a circle collider
     private void UseHeldCollider(bool use)
     {
         if (circleCollider == null) return;
@@ -174,7 +172,6 @@ public class Squish2D : MonoBehaviour
 
         if (use)
         {
-            //the capsule turns with the body, so level the body first (a circle looks the same either way, the art rolls separately)
             rb.rotation = 0f;
             transform.rotation = Quaternion.identity;
             circleCollider.radius = baseRadius;
@@ -188,7 +185,7 @@ public class Squish2D : MonoBehaviour
         if (use) ApplyHeldCollider();
     }
 
-    //same width and height as the squashed sprite, with the bottom edge staying where the circle's was
+    //same width and height as the squished sprite
     private void ApplyHeldCollider()
     {
         if (heldCollider == null || !heldCollider.enabled) return;
@@ -200,12 +197,11 @@ public class Squish2D : MonoBehaviour
         heldCollider.offset = circleCollider.offset + Vector2.down * (baseRadius * squash);
     }
 
-    //shrink only, along the impact normal, never grows
     private void ApplyColliderShrink()
     {
         if (colliderShrink <= 0f) return;
 
-        //no shrink while held down: the body would sink and then pop when released
+        //no shrink while held down
         if (heldCompression == 0f && compression <= 0f) shrinkPaused = false;
         float shrink = shrinkPaused ? 0f : colliderShrink * Mathf.Clamp01(compression);
         if (Mathf.Abs(shrink - appliedShrink) < 0.0005f) return;
@@ -247,7 +243,6 @@ public class Squish2D : MonoBehaviour
 
         if (Time.time < nextImpactTime) return;
 
-        //Covers multicorner contact
         float bestSpeed = 0f;
         Vector2 bestNormal = squishNormal;
         for (int i = 0; i < collision.contactCount; i++)
@@ -268,7 +263,7 @@ public class Squish2D : MonoBehaviour
     }
 
 
-    //Public: Calls an impact
+    //public impact override
     public void AddImpact(Vector2 normal, float speed)
     {
         float excess = Mathf.Max(0f, speed - impactThreshold);
@@ -277,7 +272,7 @@ public class Squish2D : MonoBehaviour
         compressionVelocity += excess * kickStrength * Mathf.Sqrt(stiffness);
     }
 
-    //Public: hold the body squashed against the ground by this amount (0 = let go, it springs back by itself)
+    //public body squish on ground
     public void SetHold(float amount)
     {
         float previous = heldCompression;
@@ -292,7 +287,7 @@ public class Squish2D : MonoBehaviour
         }
     }
 
-    //Public: stretches along up, speed is the upward speed gained
+    //public stretches along up, speed is the upward momentum
     public void AddTakeoff(float speed)
     {
         squishNormal = Vector2.up;

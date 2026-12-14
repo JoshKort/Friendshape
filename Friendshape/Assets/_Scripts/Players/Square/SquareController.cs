@@ -80,7 +80,6 @@ public class SquareController : NetworkBehaviour
 
     public override void OnStartClient()
     {
-        //only the owner simulates its body, every other copy just follows the NetworkTransform
         if (isOwned) return;
 
         rb.bodyType = RigidbodyType2D.Kinematic;
@@ -132,15 +131,13 @@ public class SquareController : NetworkBehaviour
 
         bool onGround = Time.time - lastGroundedTime <= 0.06f;
 
-        Vector2 tangent = onGround ? new Vector2(groundNormal.y, -groundNormal.x) : Vector2.right; //along the surface on the ground so slopes work
+        Vector2 tangent = onGround ? new Vector2(groundNormal.y, -groundNormal.x) : Vector2.right;
 
-        //drive the rotation by hand: lie flat on the slope underneath, back upright in the air. Goes through angular velocity so the solver keeps it from sinking into the ground
         bool aligned = Time.time - lastGroundedTime <= slopeAlignGrace;
         float targetAngle = aligned ? Mathf.Atan2(-groundNormal.x, groundNormal.y) * Mathf.Rad2Deg : 0f;
         float angleError = Mathf.DeltaAngle(rb.rotation, targetAngle);
         rb.angularVelocity = Mathf.Clamp(angleError * slopeAlignStiffness, -slopeAlignSpeed, slopeAlignSpeed);
 
-        //no momentum: speed always heads straight for input * moveSpeed, and for 0 when there's no input
         float currentSpeed = Vector2.Dot(rb.linearVelocity, tangent);
         float targetSpeed = moveInput * moveSpeed;
         ApplySpeedChange(tangent, currentSpeed, targetSpeed, onGround ? acceleration : airAcceleration);
@@ -150,7 +147,6 @@ public class SquareController : NetworkBehaviour
 
         if (buffered && canJump)
         {
-            //launch away from the surface instead of straight up, so jumping off a ramp goes out along its angle
             jumpNormal = groundNormal;
             Vector2 velocity = rb.linearVelocity;
             velocity += jumpNormal * ((jumpHeld ? maxJumpSpeed : minJumpSpeed) - Vector2.Dot(velocity, jumpNormal));
