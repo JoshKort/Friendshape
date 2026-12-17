@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 [RequireComponent(typeof(Rigidbody2D), typeof(PolygonCollider2D))]
-public class TriangleController : NetworkBehaviour
+public class TriangleController : NetworkBehaviour, ILaunchable
 {
     const string PlayerMap = "Player";
     const string MoveActionName = "Move";
@@ -58,6 +58,7 @@ public class TriangleController : NetworkBehaviour
     private void Awake()
     {
         rb = GetComponent<Rigidbody2D>();
+        PlayerImpact.EnsureOn(gameObject, 0f);
         col = GetComponent<PolygonCollider2D>();
 
         maxJumpSpeed = Mathf.Max(maxJumpSpeed, minJumpSpeed);
@@ -76,6 +77,14 @@ public class TriangleController : NetworkBehaviour
             friction = friction,
             bounciness = bounciness
         };
+    }
+
+    //hit by the Circle: it keeps flying, nothing in the air pulls it back down to its own speed
+    public void Launch(Vector2 velocity)
+    {
+        rb.linearVelocity = velocity;
+        jumpRising = false;
+        lastGroundedTime = -10f;
     }
 
     public override void OnStartClient()

@@ -12,6 +12,7 @@ public class LobbyMenu : MonoBehaviour
     private Vector2 listScroll, friendScroll;
     private bool showFriends;
     private GUIStyle title, label, wrap;
+    private LevelSelector levelSelector;
 
     private SteamLobbyManager Lobby()
     {
@@ -22,12 +23,14 @@ public class LobbyMenu : MonoBehaviour
 
     private void Start()
     {
+        levelSelector = FindFirstObjectByType<LevelSelector>();
         if (Lobby() != null && lobby.SteamReady) lobby.RefreshLobbies();
     }
 
     private void OnGUI()
     {
         if (Lobby() == null) return;
+        if (levelSelector != null && levelSelector.IsOpen) return; //the level screen has the whole window
 
         SetupStyles();
 
@@ -129,7 +132,7 @@ public class LobbyMenu : MonoBehaviour
                 showFriends = !showFriends;
                 if (showFriends) lobby.RefreshFriends();
             }
-            if (GUILayout.Button("Start game", GUILayout.Height(34f))) manager.StartGame();
+            if (GUILayout.Button("Start game", GUILayout.Height(34f))) StartGame(manager);
         }
         else
         {
@@ -159,6 +162,13 @@ public class LobbyMenu : MonoBehaviour
             }
             GUILayout.EndScrollView();
         }
+    }
+
+    //the host picks a level first; without a level selector in the scene the default level loads straight away
+    private void StartGame(FriendshapeNetworkManager manager)
+    {
+        if (levelSelector != null && levelSelector.HasLevels) levelSelector.Open();
+        else manager.StartGame();
     }
 
     private void QuitGame()

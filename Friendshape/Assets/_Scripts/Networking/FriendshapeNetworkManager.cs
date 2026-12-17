@@ -126,20 +126,34 @@ public class FriendshapeNetworkManager : NetworkManager
         if (!slots.TryGetValue(conn.connectionId, out int slot)) return;
 
         GameObject prefab = shapePrefabs[slot];
-        Transform start = GetStartPosition();
+        //the level's spawn marker for this shape, else any Mirror start position, else a spot above the origin
+        PlayerSpawn spawn = PlayerSpawn.Find(slot);
+        Transform start = spawn != null ? spawn.transform : GetStartPosition();
         GameObject player = start != null ? Instantiate(prefab, start.position, start.rotation) : Instantiate(prefab, new Vector3(-8f + 2f * slot, 3f, 0f), Quaternion.identity);
 
         player.name = $"{prefab.name} [connId={conn.connectionId}]";
         NetworkServer.AddPlayerForConnection(conn, player);
     }
 
-    //host only
-    public void StartGame()
+    //host only: unloads the level for everyone and goes back to the lobby (used by the goal)
+    public void ReturnToLobby()
+    {
+        if (!NetworkServer.active || !GameStarted) return;
+
+        GameStarted = false;
+        ServerChangeScene(lobbyScene);
+    }
+
+    //host only: loads the default level
+    public void StartGame() => StartGame(gameScene);
+
+    //host only: loads the chosen level (a scene path from the Build Settings) for everyone
+    public void StartGame(string scenePath)
     {
         if (!NetworkServer.active || GameStarted) return;
 
         GameStarted = true;
-        ServerChangeScene(gameScene);
+        ServerChangeScene(scenePath);
     }
 
     //the lobby scene is the offline scene, so stopping always ends up back there

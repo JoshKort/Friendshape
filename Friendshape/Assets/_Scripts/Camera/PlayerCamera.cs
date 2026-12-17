@@ -20,6 +20,12 @@ public class PlayerCamera : MonoBehaviour
     private float nextSearchTime;
 
     //public set for potential changes in future such as spectating
+
+    private void Awake()
+    {
+        transform.position = new Vector3(0f, 8f, -10f);
+    }
+
     public void SetTarget(Transform newTarget)
     {
         target = newTarget;

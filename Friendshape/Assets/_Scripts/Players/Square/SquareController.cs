@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 [RequireComponent(typeof(Rigidbody2D), typeof(BoxCollider2D))]
-public class SquareController : NetworkBehaviour
+public class SquareController : NetworkBehaviour, ILaunchable
 {
     const string PlayerMap = "Player";
     const string MoveActionName = "Move";
@@ -49,6 +49,8 @@ public class SquareController : NetworkBehaviour
     private float lastGroundedTime = -10f;
     private Vector2 groundNormal = Vector2.up;
     private Vector2 jumpNormal = Vector2.up;
+    private bool launched; //thrown by the Circle: its normal "stop instantly" control is off until it lands
+    private float launchTime;
 
     //Mirror override for local testing
     bool HasControl => !NetworkClient.active || isLocalPlayer;
@@ -58,6 +60,7 @@ public class SquareController : NetworkBehaviour
     private void Awake()
     {
         rb = GetComponent<Rigidbody2D>();
+        PlayerImpact.EnsureOn(gameObject, 0f);
         col = GetComponent<BoxCollider2D>();
 
         maxJumpSpeed = Mathf.Max(maxJumpSpeed, minJumpSpeed);
@@ -76,6 +79,16 @@ public class SquareController : NetworkBehaviour
             friction = friction,
             bounciness = bounciness
         };
+    }
+
+    //hit by the Circle: it keeps its speed in the air, and goes back to normal control when it lands
+    public void Launch(Vector2 velocity)
+    {
+        rb.linearVelocity = velocity;
+        launched = true;
+        launchTime = Time.time;
+        jumpRising = false;
+        lastGroundedTime = -10f;
     }
 
     public override void OnStartClient()
@@ -140,7 +153,8 @@ public class SquareController : NetworkBehaviour
 
         float currentSpeed = Vector2.Dot(rb.linearVelocity, tangent);
         float targetSpeed = moveInput * moveSpeed;
-        ApplySpeedChange(tangent, currentSpeed, targetSpeed, onGround ? acceleration : airAcceleration);
+        if (launched && onGround && Time.time - launchTime > 0.15f) launched = false; //landed, normal control is back
+        if (!launched) ApplySpeedChange(tangent, currentSpeed, targetSpeed, onGround ? acceleration : airAcceleration);
 
         bool buffered = Time.time - jumpPressedTime <= jumpBuffer;
         bool canJump = Time.time - lastGroundedTime <= coyoteTime;

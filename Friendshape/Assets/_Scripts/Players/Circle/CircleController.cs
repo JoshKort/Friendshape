@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 [RequireComponent(typeof(Rigidbody2D), typeof(CircleCollider2D))]
-public class CircleController : NetworkBehaviour
+public class CircleController : NetworkBehaviour, ILaunchable
 {
     const string PlayerMap = "Player";
     const string MoveActionName = "Move";
@@ -102,6 +102,7 @@ public class CircleController : NetworkBehaviour
         rb = GetComponent<Rigidbody2D>();
         col = GetComponent<CircleCollider2D>();
         squish = GetComponent<Squish2D>();
+        PlayerImpact.EnsureOn(gameObject, 1f); //the Circle launches whoever it runs into
 
         maxJumpSpeed = Mathf.Max(maxJumpSpeed, minJumpSpeed);
 
@@ -118,6 +119,14 @@ public class CircleController : NetworkBehaviour
             friction = friction,
             bounciness = bounciness
         };
+    }
+
+    //hit by something: take its velocity
+    public void Launch(Vector2 velocity)
+    {
+        rb.linearVelocity = velocity;
+        jumpRising = false;
+        lastGroundedTime = -10f;
     }
 
     public override void OnStartClient()
