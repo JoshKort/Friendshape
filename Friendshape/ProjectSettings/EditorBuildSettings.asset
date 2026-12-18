@@ -18,8 +18,14 @@ EditorBuildSettings:
     path: Assets/_Scenes/NetworkTesting.unity
     guid: fc5f375005b71e748a3e957efc05b977
   - enabled: 1
-    path: Assets/_Scenes/Levels/CircleShowcase.unity
+    path: Assets/_Scenes/CircleShowcase.unity
     guid: 7bd0790e45449924b9d9290c901d4bb6
+  - enabled: 1
+    path: Assets/_Scenes/Levels/TheAscent.unity
+    guid: 953704908b8cc7a4f9384243b9ca0baa
+  - enabled: 1
+    path: Assets/_Scenes/Levels/TheGauntlet.unity
+    guid: c142b15b0cb999a4f821f6077ca04e9a
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
   m_UseUCBPForAssetBundles: 0

@@ -9,7 +9,7 @@ public class NewLevelWindow : EditorWindow
 {
     const string DefaultBaseScene = "Assets/_Scenes/NewLevel.unity";
     const string DefaultFolder = "Assets/_Scenes/Levels";
-    const string SelectorPrefab = "Assets/_Prefabs/UI/PF_LevelSelector.prefab";
+
     const string BasePref = "Friendshape.NewLevel.BaseScene";
     const string FolderPref = "Friendshape.NewLevel.Folder";
 
@@ -111,15 +111,26 @@ public class NewLevelWindow : EditorWindow
         EditorBuildSettings.scenes = scenes.ToArray();
     }
 
-    static void AddToSelector(string displayName, string scenePath)
+    //the selector prefab, wherever it lives
+    static string SelectorPrefab
     {
-        if (AssetDatabase.LoadAssetAtPath<GameObject>(SelectorPrefab) == null)
+        get
         {
-            Debug.LogWarning("Friendshape: " + SelectorPrefab + " not found, add the level to the selector by hand.");
+            string[] found = AssetDatabase.FindAssets("PF_LevelSelector t:Prefab");
+            return found.Length > 0 ? AssetDatabase.GUIDToAssetPath(found[0]) : null;
+        }
+    }
+
+    public static void AddToSelector(string displayName, string scenePath)
+    {
+        string selectorPath = SelectorPrefab;
+        if (selectorPath == null)
+        {
+            Debug.LogWarning("Friendshape: PF_LevelSelector not found, add the level to the selector by hand.");
             return;
         }
 
-        GameObject root = PrefabUtility.LoadPrefabContents(SelectorPrefab);
+        GameObject root = PrefabUtility.LoadPrefabContents(selectorPath);
         try
         {
             var selector = root.GetComponentInChildren<LevelSelector>(true);
@@ -140,7 +151,7 @@ public class NewLevelWindow : EditorWindow
             entry.FindPropertyRelative("scene").objectReferenceValue = AssetDatabase.LoadAssetAtPath<SceneAsset>(scenePath);
             so.ApplyModifiedPropertiesWithoutUndo();
 
-            PrefabUtility.SaveAsPrefabAsset(root, SelectorPrefab);
+            PrefabUtility.SaveAsPrefabAsset(root, selectorPath);
         }
         finally
         {
